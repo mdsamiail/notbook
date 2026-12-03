@@ -1,0 +1,39 @@
+/* বিক্রয়, ক্রয়, স্টক ও বাকি মডিউলের স্টাইল */
+.mx-panel { display: flex; flex-direction: column; gap: 16px; }
+.mx-form { display: flex; flex-direction: column; gap: 14px; padding: 18px; background: #f7faf8; border: 1px solid #e7eee9; border-radius: 12px; }
+.mx-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; }
+.mx-form .form-label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; font-weight: 600; color: #20352b; }
+.mx-form select.form-input { background: #fff; }
+.mx-lines { display: flex; flex-direction: column; gap: 10px; }
+.mx-line { display: grid; grid-template-columns: minmax(180px, 2.4fr) 1fr 1fr 1.2fr 40px; gap: 10px; align-items: center; }
+.mx-line-head { font-size: 11px; font-weight: 600; color: #7c8b83; }
+.mx-line-total { font-size: 13px; display: flex; flex-direction: column; }
+.mx-line-total small { color: #7c8b83; font-weight: 500; font-size: 10px; }
+.mx-add-line { align-self: flex-start; }
+.mx-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
+.mx-summary > div { background: #fff; border: 1px solid #e7eee9; border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
+.mx-summary span, .mx-stats span { font-size: 11px; color: #7c8b83; }
+.mx-summary strong { font-size: 15px; }
+.mx-summary .mx-due strong { color: #d9622b; }
+.mx-submit { align-self: flex-start; }
+.mx-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+.mx-stats > div { background: #fff; border: 1px solid #e7eee9; border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; }
+.mx-stats strong { font-size: 17px; }
+.mx-muted { color: #7c8b83; font-size: 11px; }
+.mx-items { max-width: 260px; white-space: normal; }
+.mx-subtitle { font-size: 14px; margin: 4px 0 0; }
+.mx-block { margin-top: 4px; }
+.mx-actions { display: flex; gap: 8px; align-items: center; }
+.mx-notice { display: flex; gap: 14px; align-items: flex-start; color: #8a5a1f; }
+.mx-notice p { margin: 4px 0 10px; font-size: 12px; }
+.mx-badge { border-radius: 20px; padding: 4px 10px; font-size: 10px; font-weight: 600; white-space: nowrap; }
+.mx-badge-green { background: #eaf6ef; color: #087f5b; }
+.mx-badge-orange { background: #fff3e9; color: #db8741; }
+.mx-badge-red { background: #fdeceb; color: #cf3f36; }
+
+@media (max-width: 700px) {
+  .mx-line { grid-template-columns: 1fr 1fr; }
+  .mx-line > :first-child { grid-column: 1 / -1; }
+  .mx-line-head { display: none; }
+  .mx-form { padding: 12px; }
+}

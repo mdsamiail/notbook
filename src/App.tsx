@@ -1,4 +1,3 @@
-﻿
 /** @jsxImportSource react */
 import { useEffect, useMemo, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
@@ -37,7 +36,14 @@ import {
   Divide,
   Equal,
   Minus,
+  ChevronLeft,
+  ChevronRight,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react'
+import { cashEffect, kindLabel, readLedger, saveLedger } from './lib/ledger'
+import type { LedgerData, LedgerDoc, Product } from './lib/ledger'
+import { CollectionPage, DocumentPage, StockPage } from './modules/LedgerPages'
 
 type Page =
   | 'Dashboard'
@@ -46,6 +52,13 @@ type Page =
   | 'সাপ্লায়ার'
   | 'লেনদেন'
   | 'বিক্রয়'
+  | 'নতুন বিক্রয়'
+  | 'বিক্রয় রিটার্ন'
+  | 'বাকি আদায়'
+  | 'ক্রয়'
+  | 'নতুন ক্রয়'
+  | 'ক্রয় রিটার্ন'
+  | 'বাকি পরিশোধ'
   | 'পণ্য ও স্টক'
   | 'খরচ'
   | 'ক্যালকুলেটর'
@@ -62,6 +75,7 @@ interface Transaction {
   description: string
   amount: number
   date: string
+  refId?: string
 }
 
 interface Contact {
@@ -81,21 +95,6 @@ interface CalculatorHistory {
 const STORAGE_KEY = 'hisab-khata-data-v1'
 const CALCULATOR_HISTORY_KEY = 'hisab-khata-calculator-history-v1'
 
-const navigation = [
-  { name: 'Dashboard', label: 'ড্যাশবোর্ড', icon: LayoutDashboard },
-  { name: 'খাতা', label: 'হিসাব খাতা', icon: BookOpen },
-  { name: 'কাস্টমার', label: 'কাস্টমার', icon: Users },
-  { name: 'সাপ্লায়ার', label: 'সাপ্লায়ার', icon: Truck },
-  { name: 'লেনদেন', label: 'লেনদেন', icon: ArrowLeftRight },
-  { name: 'বিক্রয়', label: 'বিক্রয়', icon: ShoppingCart },
-  { name: 'পণ্য ও স্টক', label: 'পণ্য ও স্টক', icon: Package },
-  { name: 'খরচ', label: 'খরচ', icon: Receipt },
-  { name: 'ক্যালকুলেটর', label: 'ক্যালকুলেটর', icon: Calculator },
-  { name: 'রিপোর্ট', label: 'রিপোর্ট', icon: ChartNoAxesCombined },
-  { name: 'সেটিংস', label: 'সেটিংস', icon: Settings },
-] as const
-
-
 function calculateExpression(expression: string): number {
   const cleanExpression = expression.replace(/\s/g, '')
 
@@ -107,9 +106,7 @@ function calculateExpression(expression: string): number {
     throw new Error('Invalid expression')
   }
 
-  // Null check-এর পরে নিরাপদ Array
   const tokens: string[] = matchedTokens
-
   let position = 0
 
   function parsePrimary(): number {
@@ -144,7 +141,6 @@ function calculateExpression(expression: string): number {
     position++
     let value = Number(token)
 
-    // Postfix percentage: 10% = 0.10
     while (tokens[position] === '%') {
       value /= 100
       position++
@@ -171,7 +167,6 @@ function calculateExpression(expression: string): number {
         if (right === 0) {
           throw new Error('Division by zero')
         }
-
         value /= right
       }
     }
@@ -251,6 +246,12 @@ function readStorage() {
 function App() {
   const [activePage, setActivePage] = useState<Page>('Dashboard')
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  
+  // Submenu toggle states
+  const [salesMenuOpen, setSalesMenuOpen] = useState(false)
+  const [purchaseMenuOpen, setPurchaseMenuOpen] = useState(false)
+
   const [modalOpen, setModalOpen] = useState(false)
   const [modalType, setModalType] = useState<ModalType>('income')
   const [search, setSearch] = useState('')
@@ -284,6 +285,12 @@ function App() {
       console.error('ডেটা সংরক্ষণ করা যায়নি:', error)
     }
   }, [transactions, customers, suppliers])
+
+  const [ledger, setLedger] = useState<LedgerData>(() => readLedger())
+
+  useEffect(() => {
+    saveLedger(ledger)
+  }, [ledger])
 
   const totals = useMemo(() => {
     const income = transactions
@@ -386,6 +393,51 @@ function App() {
     }
   }
 
+  function addDoc(doc: LedgerDoc) {
+    setLedger(previous => ({ ...previous, docs: [doc, ...previous.docs] }))
+
+    const cash = cashEffect(doc)
+    if (cash) {
+      setTransactions(previous => [
+        {
+          id: crypto.randomUUID(),
+          type: cash.type,
+          name: doc.partyName,
+          description: `${kindLabel[doc.kind]} ${doc.no}`,
+          amount: cash.amount,
+          date: doc.date,
+          refId: doc.id,
+        },
+        ...previous,
+      ])
+    }
+  }
+
+  function deleteDoc(id: string) {
+    if (!confirm('এই এন্ট্রি এবং এর সঙ্গে যুক্ত নগদ হিসাব মুছে ফেলতে চান?')) return
+    setLedger(previous => ({
+      ...previous,
+      docs: previous.docs.filter(item => item.id !== id),
+    }))
+    setTransactions(previous => previous.filter(item => item.refId !== id))
+  }
+
+  function saveProduct(product: Product) {
+    setLedger(previous => ({
+      ...previous,
+      products: previous.products.some(item => item.id === product.id)
+        ? previous.products.map(item => (item.id === product.id ? product : item))
+        : [product, ...previous.products],
+    }))
+  }
+
+  function deleteProduct(id: string) {
+    setLedger(previous => ({
+      ...previous,
+      products: previous.products.filter(item => item.id !== id),
+    }))
+  }
+
   function navigate(page: Page) {
     setActivePage(page)
     setSidebarOpen(false)
@@ -394,17 +446,44 @@ function App() {
     setSearch('')
   }
 
-  const pageTitle = navigation.find(
-    item => item.name === activePage,
-  )?.label ?? 'ড্যাশবোর্ড'
+  const pageTitle = (() => {
+    switch (activePage) {
+      case 'Dashboard': return 'ড্যাশবোর্ড'
+      case 'খাতা': return 'হিসাব খাতা'
+      case 'কাস্টমার': return 'কাস্টমার'
+      case 'সাপ্লায়ার': return 'সাপ্লায়ার'
+      case 'লেনদেন': return 'লেনদেন'
+      case 'বিক্রয়': return 'বিক্রয়'
+      case 'নতুন বিক্রয়': return 'নতুন বিক্রয়'
+      case 'বিক্রয় রিটার্ন': return 'বিক্রয় রিটার্ন'
+      case 'বাকি আদায়': return 'বাকি আদায়'
+      case 'ক্রয়': return 'ক্রয়'
+      case 'নতুন ক্রয়': return 'নতুন ক্রয়'
+      case 'ক্রয় রিটার্ন': return 'ক্রয় রিটার্ন'
+      case 'বাকি পরিশোধ': return 'বাকি পরিশোধ'
+      case 'পণ্য ও স্টক': return 'পণ্য ও স্টক'
+      case 'খরচ': return 'খরচ'
+      case 'ক্যালকুলেটর': return 'ক্যালকুলেটর'
+      case 'রিপোর্ট': return 'রিপোর্ট'
+      case 'সেটিংস': return 'সেটিংস'
+      default: return 'ড্যাশবোর্ড'
+    }
+  })()
 
-  const helpText: Record<Page, string> = {
+  const helpText: Record<string, string> = {
     Dashboard: 'এখানে মোট আয়, মোট ব্যয়, ব্যালেন্স, কাস্টমার ও সাপ্লায়ারের সারাংশ দেখতে পারবেন। আয় যোগ বা খরচ যোগ বাটন ব্যবহার করুন।',
     খাতা: 'এখানে সব আয় ও ব্যয়ের হিসাব দেখা যাবে। নতুন হিসাব যোগ করুন এবং সার্চ দিয়ে পুরোনো হিসাব খুঁজুন।',
     কাস্টমার: 'নতুন কাস্টমার যোগ করুন। নাম ও মোবাইল নম্বর সংরক্ষণ করে কাস্টমারের তালিকা তৈরি করুন।',
     সাপ্লায়ার: 'যাদের কাছ থেকে পণ্য বা সেবা নেন, তাদের নাম ও মোবাইল নম্বর এখানে সংরক্ষণ করুন।',
     লেনদেন: 'সকল আয় ও ব্যয়ের তালিকা এখানে পাবেন। প্রয়োজন অনুযায়ী নতুন লেনদেন যোগ করতে পারবেন।',
-    বিক্রয়: 'বিক্রয় ব্যবস্থাপনা এখনো নির্মাণাধীন। আপাতত বিক্রয়ের টাকা আয় হিসেবে যোগ করতে পারবেন।',
+    বিক্রয়: 'বিক্রয় ব্যবস্থাপনা মডিউল।',
+    'নতুন বিক্রয়': 'নতুন বিক্রয়ের হিসাব ও এন্ট্রি যুক্ত করুন।',
+    'বিক্রয় রিটার্ন': 'বিক্রয়কৃত পণ্য ফেরত বা রিটার্নের হিসাব রাখুন।',
+    'বাকি আদায়': 'কাস্টমারদের কাছ থেকে বাকি টাকা আদায়ের হিসাব রাখুন।',
+    ক্রয়: 'পণ্য ক্রয় ব্যবস্থাপনা মডিউল।',
+    'নতুন ক্রয়': 'নতুন পণ্য ক্রয়ের হিসাব যুক্ত করুন।',
+    'ক্রয় রিটার্ন': 'সাপ্লায়ারের কাছে পণ্য ফেরত বা ক্রয়ের রিটার্ন হিসাব রাখুন।',
+    'বাকি পরিশোধ': 'সাপ্লায়ারদের পাওনা বাকি টাকা পরিশোধের হিসাব রাখুন।',
     'পণ্য ও স্টক': 'পণ্য ও স্টক ব্যবস্থাপনা পরবর্তী ধাপে যুক্ত হবে।',
     খরচ: 'এখানে আপনার সব খরচের হিসাব দেখুন এবং নতুন খরচ যোগ করুন।',
     ক্যালকুলেটর: 'যোগ, বিয়োগ, গুণ, ভাগ এবং শতাংশের হিসাব করুন। ফলাফল Amount ঘরে বসাতে পারবেন।',
@@ -421,7 +500,16 @@ function App() {
         />
       )}
 
-      <aside className={`sidebar ${sidebarOpen ? 'sidebar-open' : ''}`}>
+      <aside className={`sidebar ${sidebarOpen ? 'sidebar-open' : ''} ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
+        <button
+          type="button"
+          className="sidebar-collapse-toggle"
+          onClick={() => setSidebarCollapsed(value => !value)}
+          title={sidebarCollapsed ? 'সাইডবার বড় করুন' : 'সাইডবার ছোট করুন'}
+        >
+          {sidebarCollapsed ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
+        </button>
+
         <div className="brand">
           <div className="brand-icon">
             <BookOpen size={23} />
@@ -450,22 +538,185 @@ function App() {
         <nav className="navigation">
           <span className="nav-heading">মূল মেনু</span>
 
-          {navigation.map(item => {
-            const Icon = item.icon
-            const active = activePage === item.name
+          <button
+            className={`nav-item ${activePage === 'Dashboard' ? 'active' : ''}`}
+            onClick={() => navigate('Dashboard')}
+          >
+            <LayoutDashboard size={19} />
+            <span>ড্যাশবোর্ড</span>
+            {activePage === 'Dashboard' && <span className="active-indicator" />}
+          </button>
 
-            return (
-              <button
-                key={item.name}
-                className={`nav-item ${active ? 'active' : ''}`}
-                onClick={() => navigate(item.name)}
-              >
-                <Icon size={19} />
-                <span>{item.label}</span>
-                {active && <span className="active-indicator" />}
-              </button>
-            )
-          })}
+          <button
+            className={`nav-item ${activePage === 'খাতা' ? 'active' : ''}`}
+            onClick={() => navigate('খাতা')}
+          >
+            <BookOpen size={19} />
+            <span>হিসাব খাতা</span>
+            {activePage === 'খাতা' && <span className="active-indicator" />}
+          </button>
+
+          <button
+            className={`nav-item ${activePage === 'কাস্টমার' ? 'active' : ''}`}
+            onClick={() => navigate('কাস্টমার')}
+          >
+            <Users size={19} />
+            <span>কাস্টমার</span>
+            {activePage === 'কাস্টমার' && <span className="active-indicator" />}
+          </button>
+
+          <button
+            className={`nav-item ${activePage === 'সাপ্লায়ার' ? 'active' : ''}`}
+            onClick={() => navigate('সাপ্লায়ার')}
+          >
+            <Truck size={19} />
+            <span>সাপ্লায়ার</span>
+            {activePage === 'সাপ্লায়ার' && <span className="active-indicator" />}
+          </button>
+
+          <button
+            className={`nav-item ${activePage === 'লেনদেন' ? 'active' : ''}`}
+            onClick={() => navigate('লেনদেন')}
+          >
+            <ArrowLeftRight size={19} />
+            <span>লেনদেন</span>
+            {activePage === 'লেনদেন' && <span className="active-indicator" />}
+          </button>
+
+          {/* বিক্রয় Dropdown Group */}
+          <div className="nav-group">
+            <button
+              className={`nav-item nav-group-toggle ${(activePage === 'বিক্রয়' || activePage === 'নতুন বিক্রয়' || activePage === 'বিক্রয় রিটার্ন' || activePage === 'বাকি আদায়') ? 'active' : ''}`}
+              onClick={() => {
+                if (sidebarCollapsed) {
+                  setSidebarCollapsed(false)
+                }
+                setSalesMenuOpen(value => !value)
+              }}
+            >
+              <ShoppingCart size={19} />
+              <span>বিক্রয়</span>
+              <span className="nav-chevron">
+                {salesMenuOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+              </span>
+            </button>
+
+            {salesMenuOpen && !sidebarCollapsed && (
+              <div className="nav-submenu">
+                <button
+                  className={`nav-subitem ${activePage === 'নতুন বিক্রয়' ? 'active' : ''}`}
+                  onClick={() => navigate('নতুন বিক্রয়')}
+                >
+                  <span className="nav-subitem-dot" />
+                  <span>নতুন বিক্রয়</span>
+                </button>
+                <button
+                  className={`nav-subitem ${activePage === 'বিক্রয় রিটার্ন' ? 'active' : ''}`}
+                  onClick={() => navigate('বিক্রয় রিটার্ন')}
+                >
+                  <span className="nav-subitem-dot" />
+                  <span>বিক্রয় রিটার্ন</span>
+                </button>
+                <button
+                  className={`nav-subitem ${activePage === 'বাকি আদায়' ? 'active' : ''}`}
+                  onClick={() => navigate('বাকি আদায়')}
+                >
+                  <span className="nav-subitem-dot" />
+                  <span>বাকি আদায়</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* ক্রয় Dropdown Group */}
+          <div className="nav-group">
+            <button
+              className={`nav-item nav-group-toggle ${(activePage === 'ক্রয়' || activePage === 'নতুন ক্রয়' || activePage === 'ক্রয় রিটার্ন' || activePage === 'বাকি পরিশোধ') ? 'active' : ''}`}
+              onClick={() => {
+                if (sidebarCollapsed) {
+                  setSidebarCollapsed(false)
+                }
+                setPurchaseMenuOpen(value => !value)
+              }}
+            >
+              <Package size={19} />
+              <span>ক্রয়</span>
+              <span className="nav-chevron">
+                {purchaseMenuOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+              </span>
+            </button>
+
+            {purchaseMenuOpen && !sidebarCollapsed && (
+              <div className="nav-submenu">
+                <button
+                  className={`nav-subitem ${activePage === 'নতুন ক্রয়' ? 'active' : ''}`}
+                  onClick={() => navigate('নতুন ক্রয়')}
+                >
+                  <span className="nav-subitem-dot" />
+                  <span>নতুন ক্রয়</span>
+                </button>
+                <button
+                  className={`nav-subitem ${activePage === 'ক্রয় রিটার্ন' ? 'active' : ''}`}
+                  onClick={() => navigate('ক্রয় রিটার্ন')}
+                >
+                  <span className="nav-subitem-dot" />
+                  <span>ক্রয় রিটার্ন</span>
+                </button>
+                <button
+                  className={`nav-subitem ${activePage === 'বাকি পরিশোধ' ? 'active' : ''}`}
+                  onClick={() => navigate('বাকি পরিশোধ')}
+                >
+                  <span className="nav-subitem-dot" />
+                  <span>বাকি পরিশোধ</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          <button
+            className={`nav-item ${activePage === 'পণ্য ও স্টক' ? 'active' : ''}`}
+            onClick={() => navigate('পণ্য ও স্টক')}
+          >
+            <Package size={19} />
+            <span>পণ্য ও স্টক</span>
+            {activePage === 'পণ্য ও স্টক' && <span className="active-indicator" />}
+          </button>
+
+          <button
+            className={`nav-item ${activePage === 'খরচ' ? 'active' : ''}`}
+            onClick={() => navigate('খরচ')}
+          >
+            <Receipt size={19} />
+            <span>খরচ</span>
+            {activePage === 'খরচ' && <span className="active-indicator" />}
+          </button>
+
+          <button
+            className={`nav-item ${activePage === 'ক্যালকুলেটর' ? 'active' : ''}`}
+            onClick={() => navigate('ক্যালকুলেটর')}
+          >
+            <Calculator size={19} />
+            <span>ক্যালকুলেটর</span>
+            {activePage === 'ক্যালকুলেটর' && <span className="active-indicator" />}
+          </button>
+
+          <button
+            className={`nav-item ${activePage === 'রিপোর্ট' ? 'active' : ''}`}
+            onClick={() => navigate('রিপোর্ট')}
+          >
+            <ChartNoAxesCombined size={19} />
+            <span>রিপোর্ট</span>
+            {activePage === 'রিপোর্ট' && <span className="active-indicator" />}
+          </button>
+
+          <button
+            className={`nav-item ${activePage === 'সেটিংস' ? 'active' : ''}`}
+            onClick={() => navigate('সেটিংস')}
+          >
+            <Settings size={19} />
+            <span>সেটিংস</span>
+            {activePage === 'সেটিংস' && <span className="active-indicator" />}
+          </button>
         </nav>
 
         <div className="sidebar-bottom">
@@ -628,27 +879,6 @@ function App() {
                     </button>
                   ))}
 
-                {transactions.every(item =>
-                  !`${item.name} ${item.description} ${item.amount} ${item.date}`
-                    .toLowerCase()
-                    .includes(globalSearch.trim().toLowerCase()),
-                ) &&
-                  customers.every(item =>
-                    !`${item.name} ${item.phone}`
-                      .toLowerCase()
-                      .includes(globalSearch.trim().toLowerCase()),
-                  ) &&
-                  suppliers.every(item =>
-                    !`${item.name} ${item.phone}`
-                      .toLowerCase()
-                      .includes(globalSearch.trim().toLowerCase()),
-                  ) && (
-                    <div className="global-search-empty">
-                      <Search size={20} />
-                      <span>কোনো তথ্য পাওয়া যায়নি</span>
-                    </div>
-                  )}
-
                 <button
                   type="button"
                   className="global-search-all"
@@ -738,21 +968,88 @@ function App() {
             <ReportPage totals={totals} transactions={transactions} />
           )}
 
-          {activePage === 'বিক্রয়' && (
-            <ComingSoon
-              icon={<ShoppingCart size={28} />}
-              title="বিক্রয় ব্যবস্থাপনা"
-              description="বিক্রয় ও বিক্রয় রসিদ ব্যবস্থাপনা পরবর্তী ধাপে যুক্ত হবে। আপাতত আয় হিসেবে বিক্রয়ের টাকা যোগ করতে পারবেন।"
-              action={() => openModal('income')}
-              actionLabel="বিক্রয়ের টাকা যোগ করুন"
+          {(activePage === 'বিক্রয়' || activePage === 'নতুন বিক্রয়') && (
+            <DocumentPage
+              key={activePage}
+              kind="sale"
+              startOpen={activePage === 'নতুন বিক্রয়'}
+              docs={ledger.docs}
+              products={ledger.products}
+              parties={customers}
+              onSave={addDoc}
+              onDelete={deleteDoc}
+              onGoStock={() => navigate('পণ্য ও স্টক')}
+            />
+          )}
+
+          {activePage === 'বিক্রয় রিটার্ন' && (
+            <DocumentPage
+              key={activePage}
+              kind="saleReturn"
+              startOpen={true}
+              docs={ledger.docs}
+              products={ledger.products}
+              parties={customers}
+              onSave={addDoc}
+              onDelete={deleteDoc}
+              onGoStock={() => navigate('পণ্য ও স্টক')}
+            />
+          )}
+
+          {(activePage === 'ক্রয়' || activePage === 'নতুন ক্রয়') && (
+            <DocumentPage
+              key={activePage}
+              kind="purchase"
+              startOpen={activePage === 'নতুন ক্রয়'}
+              docs={ledger.docs}
+              products={ledger.products}
+              parties={suppliers}
+              onSave={addDoc}
+              onDelete={deleteDoc}
+              onGoStock={() => navigate('পণ্য ও স্টক')}
+            />
+          )}
+
+          {(activePage === 'ক্রয় রিটার্ন') && (
+            <DocumentPage
+              key={activePage}
+              kind="purchaseReturn"
+              startOpen={true}
+              docs={ledger.docs}
+              products={ledger.products}
+              parties={suppliers}
+              onSave={addDoc}
+              onDelete={deleteDoc}
+              onGoStock={() => navigate('পণ্য ও স্টক')}
+            />
+          )}
+
+          {activePage === 'বাকি আদায়' && (
+            <CollectionPage
+              kind="collection"
+              docs={ledger.docs}
+              parties={customers}
+              onSave={addDoc}
+              onDelete={deleteDoc}
+            />
+          )}
+
+          {activePage === 'বাকি পরিশোধ' && (
+            <CollectionPage
+              kind="payment"
+              docs={ledger.docs}
+              parties={suppliers}
+              onSave={addDoc}
+              onDelete={deleteDoc}
             />
           )}
 
           {activePage === 'পণ্য ও স্টক' && (
-            <ComingSoon
-              icon={<Package size={28} />}
-              title="পণ্য ও স্টক"
-              description="পণ্য যোগ করা, স্টক হিসাব এবং মজুত ব্যবস্থাপনা পরবর্তী ধাপে যুক্ত হবে।"
+            <StockPage
+              products={ledger.products}
+              docs={ledger.docs}
+              onSave={saveProduct}
+              onDelete={deleteProduct}
             />
           )}
 
@@ -778,137 +1075,105 @@ function App() {
           )}
         </div>
 
-               <footer className="site-footer">
-  <div className="site-footer-inner">
+        <footer className="site-footer">
+          <div className="site-footer-inner">
+            <div className="site-footer-main">
+              <div className="footer-brand-column">
+                <div className="footer-brand">
+                  <span className="footer-brand-icon">
+                    <BookOpen size={27} />
+                  </span>
+                  <div>
+                    <strong>হিসাব খাতা</strong>
+                    <small>ব্যবসার বিশ্বস্ত হিসাব সহকারী</small>
+                  </div>
+                </div>
 
-    <div className="site-footer-main">
+                <h3 className="footer-brand-heading">
+                  আপনার ব্যবসার হিসাব, এখন আরও সহজ।
+                </h3>
 
-      <div className="footer-brand-column">
-        <div className="footer-brand">
-          <span className="footer-brand-icon">
-            <BookOpen size={27} />
-          </span>
-          <div>
-            <strong>হিসাব খাতা</strong>
-            <small>ব্যবসার বিশ্বস্ত হিসাব সহকারী</small>
+                <p className="footer-description">
+                  লেনদেন, আয়-ব্যয়, কাস্টমার, সাপ্লায়ার এবং পণ্যের হিসাব
+                  রাখুন একটি সহজ ও গোছানো ডিজিটাল ব্যবস্থাপনায়।
+                </p>
+
+                <div className="footer-trust-note">
+                  <span className="footer-trust-dot"></span>
+                  সহজ হিসাব, সুন্দর ব্যবসা।
+                </div>
+              </div>
+
+              <div className="footer-link-column">
+                <h4>হিসাব ব্যবস্থাপনা</h4>
+                <button onClick={() => navigate('Dashboard')}>ড্যাশবোর্ড</button>
+                <button onClick={() => navigate('খাতা')}>হিসাব খাতা</button>
+                <button onClick={() => navigate('লেনদেন')}>সকল লেনদেন</button>
+                <button onClick={() => navigate('রিপোর্ট')}>আর্থিক রিপোর্ট</button>
+              </div>
+
+              <div className="footer-link-column">
+                <h4>ব্যবসার সরঞ্জাম</h4>
+                <button onClick={() => navigate('ক্যালকুলেটর')}>ক্যালকুলেটর</button>
+                <button onClick={() => navigate('নতুন ক্রয়')}>নতুন ক্রয়</button>
+                <button onClick={() => navigate('নতুন বিক্রয়')}>নতুন বিক্রয়</button>
+                <button onClick={() => navigate('পণ্য ও স্টক')}>স্টক ব্যবস্থাপনা</button>
+              </div>
+
+              <div className="footer-link-column">
+                <h4>কোম্পানি ও পরিচালনা</h4>
+                <button onClick={() => navigate('কাস্টমার')}>কাস্টমার</button>
+                <button onClick={() => navigate('সাপ্লায়ার')}>সাপ্লায়ার</button>
+                <button onClick={() => navigate('খরচ')}>ব্যবসার খরচ</button>
+                <button onClick={() => navigate('সেটিংস')}>সেটিংস</button>
+              </div>
+
+              <div className="footer-link-column footer-contact-column">
+                <h4>যোগাযোগ ও সহায়তা</h4>
+                <div className="footer-contact-item">
+                  <span className="footer-contact-icon">☎</span>
+                  <span>ফোন নম্বর যোগ করা হবে</span>
+                </div>
+                <div className="footer-contact-item">
+                  <span className="footer-contact-icon">✉</span>
+                  <span>ইমেইল যোগ করা হবে</span>
+                </div>
+                <div className="footer-contact-item">
+                  <span className="footer-contact-icon">⌖</span>
+                  <span>ঠিকানা যোগ করা হবে</span>
+                </div>
+                <button
+                  className="footer-help-link"
+                  onClick={() => setHelpOpen(true)}
+                >
+                  সাহায্য কেন্দ্র
+                </button>
+              </div>
+            </div>
+
+            <div className="footer-security-strip">
+              <span>✓ তথ্যের গোপনীয়তাকে গুরুত্ব দেওয়া হয়</span>
+              <span>✓ গোছানো ডিজিটাল হিসাব ব্যবস্থাপনা</span>
+              <span>✓ সহজ ও ব্যবহারবান্ধব অভিজ্ঞতা</span>
+            </div>
+
+            <div className="site-footer-bottom">
+              <span>
+                © {new Date().getFullYear()} হিসাব খাতা · সর্বস্বত্ব সংরক্ষিত।
+              </span>
+              <span>সংস্করণ ১.০</span>
+              <button
+                type="button"
+                className="footer-back-to-top"
+                onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+                aria-label="উপরে ফিরে যান"
+                title="উপরে ফিরে যান"
+              >
+                ↑ উপরে যান
+              </button>
+            </div>
           </div>
-        </div>
-
-        <h3 className="footer-brand-heading">
-          আপনার ব্যবসার হিসাব, এখন আরও সহজ।
-        </h3>
-
-        <p className="footer-description">
-          লেনদেন, আয়-ব্যয়, কাস্টমার, সাপ্লায়ার এবং পণ্যের হিসাব
-          রাখুন একটি সহজ ও গোছানো ডিজিটাল ব্যবস্থাপনায়।
-        </p>
-
-        <div className="footer-trust-note">
-          <span className="footer-trust-dot"></span>
-          সহজ হিসাব, সুন্দর ব্যবসা।
-        </div>
-      </div>
-
-      <div className="footer-link-column">
-        <h4>হিসাব ব্যবস্থাপনা</h4>
-        <button onClick={() => navigate('Dashboard')}>ড্যাশবোর্ড</button>
-        <button onClick={() => navigate('খাতা')}>হিসাব খাতা</button>
-        <button onClick={() => navigate('লেনদেন')}>সকল লেনদেন</button>
-        <button onClick={() => navigate('রিপোর্ট')}>আর্থিক রিপোর্ট</button>
-      </div>
-
-      <div className="footer-link-column">
-        <h4>ব্যবসার সরঞ্জাম</h4>
-        <button onClick={() => navigate('ক্যালকুলেটর')}>ক্যালকুলেটর</button>
-        <button onClick={() => navigate('পণ্য ও স্টক')}>পণ্য সংরক্ষণ</button>
-        <button onClick={() => navigate('পণ্য ও স্টক')}>স্টক ব্যবস্থাপনা</button>
-        <button onClick={() => navigate('বিক্রয়')}>বিক্রয় ব্যবস্থাপনা</button>
-        <span className="footer-coming-soon">পণ্য ক্রয় · শিগগিরই</span>
-      </div>
-
-      <div className="footer-link-column">
-        <h4>কোম্পানি ও পরিচালনা</h4>
-        <button onClick={() => navigate('কাস্টমার')}>কাস্টমার</button>
-        <button onClick={() => navigate('সাপ্লায়ার')}>সাপ্লায়ার</button>
-        <button onClick={() => navigate('খরচ')}>ব্যবসার খরচ</button>
-        <button onClick={() => navigate('সেটিংস')}>সেটিংস</button>
-        <span className="footer-coming-soon">আমাদের সম্পর্কে · শিগগিরই</span>
-      </div>
-
-      <div className="footer-link-column footer-contact-column">
-        <h4>যোগাযোগ ও সহায়তা</h4>
-        <div className="footer-contact-item">
-          <span className="footer-contact-icon">☎</span>
-          <span>ফোন নম্বর যোগ করা হবে</span>
-        </div>
-        <div className="footer-contact-item">
-          <span className="footer-contact-icon">✉</span>
-          <span>ইমেইল যোগ করা হবে</span>
-        </div>
-        <div className="footer-contact-item">
-          <span className="footer-contact-icon">⌖</span>
-          <span>ঠিকানা যোগ করা হবে</span>
-        </div>
-        <button
-          className="footer-help-link"
-          onClick={() => setHelpOpen(true)}
-        >
-          সাহায্য কেন্দ্র
-        </button>
-      </div>
-
-    </div>
-
-    <div className="footer-security-strip">
-      <span>✓ তথ্যের গোপনীয়তাকে গুরুত্ব দেওয়া হয়</span>
-      <span>✓ গোছানো ডিজিটাল হিসাব ব্যবস্থাপনা</span>
-      <span>✓ সহজ ও ব্যবহারবান্ধব অভিজ্ঞতা</span>
-    </div>
-
-    <div className="footer-social-section">
-      <div>
-        <h4>আমাদের সঙ্গে যুক্ত থাকুন</h4>
-        <p>সামাজিক যোগাযোগমাধ্যমে আমাদের অনুসরণ করুন</p>
-      </div>
-
-      <div className="footer-social-links">
-        <span className="footer-social-item">
-          <b>f</b> Facebook
-        </span>
-        <span className="footer-social-item">
-          <b>◎</b> Instagram
-        </span>
-        <span className="footer-social-item">
-          <b>♪</b> TikTok
-        </span>
-        <span className="footer-social-item">
-          <b>◉</b> WhatsApp
-        </span>
-      </div>
-      <small className="footer-social-note">
-        সামাজিক যোগাযোগমাধ্যমের লিংক শিগগিরই যুক্ত হবে।
-      </small>
-    </div>
-
-    <div className="site-footer-bottom">
-      <span>
-        © {new Date().getFullYear()} হিসাব খাতা · সর্বস্বত্ব সংরক্ষিত।
-      </span>
-      <span>সংস্করণ ১.০</span>
-      <span>আপনার ব্যবসার হিসাব, এখন আরও সহজ।</span>
-      <button
-        type="button"
-        className="footer-back-to-top"
-        onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-        aria-label="উপরে ফিরে যান"
-        title="উপরে ফিরে যান"
-      >
-        ↑ উপরে যান
-      </button>
-    </div>
-
-  </div>
-</footer>
+        </footer>
 
         <button
           type="button"
@@ -933,7 +1198,7 @@ function App() {
                 <X size={18} />
               </button>
             </div>
-            <p>{helpText[activePage]}</p>
+            <p>{helpText[activePage] || 'এখানে প্রয়োজনীয় তথ্য দেখতে পারবেন।'}</p>
           </div>
         )}
 
@@ -977,6 +1242,7 @@ function App() {
     </div>
   )
 }
+
 function CashFlowChart({ transactions }: { transactions: Transaction[] }) {
   const [selectedMonth, setSelectedMonth] = useState(getToday().slice(0, 7))
 
@@ -1105,6 +1371,7 @@ interface DashboardProps {
   onNavigate: (page: Page) => void
   onDelete: (id: string) => void
 }
+
 function Dashboard({
   totals,
   transactions,
@@ -1115,7 +1382,7 @@ function Dashboard({
   onNavigate,
   onDelete,
 }: DashboardProps) {
-    const [showChart, setShowChart] = useState(true)
+  const [showChart, setShowChart] = useState(true)
 
   const stats = [
     {
@@ -1199,7 +1466,8 @@ function Dashboard({
           <div className="stat-footer"><span>সংরক্ষিত সাপ্লায়ার</span></div>
         </div>
       </section>
-            <section className="chart-toggle-section">
+
+      <section className="chart-toggle-section">
         <div>
           <h3>ব্যবসার আর্থিক বিশ্লেষণ</h3>
           <p>মাসভিত্তিক আয় ও ব্যয়ের চিত্র দেখুন।</p>
@@ -1465,7 +1733,7 @@ function ReportPage({
         <div><span>ব্যয়ের এন্ট্রি</span><strong>{expenseCount.toLocaleString('bn-BD')} টি</strong></div>
         <div><span>মোট লেনদেন</span><strong>{transactions.length.toLocaleString('bn-BD')} টি</strong></div>
       </div>
-            
+
       <CashFlowChart transactions={transactions} />
     </section>
   )
@@ -1488,33 +1756,6 @@ function ReportStat({
       </div>
       <h3>{money(amount)}</h3>
     </div>
-  )
-}
-
-function ComingSoon({
-  icon,
-  title,
-  description,
-  action,
-  actionLabel,
-}: {
-  icon: ReactNode
-  title: string
-  description: string
-  action?: () => void
-  actionLabel?: string
-}) {
-  return (
-    <section className="empty-module module-coming-soon">
-      <div className="empty-icon">{icon}</div>
-      <h3>{title}</h3>
-      <p>{description}</p>
-      {action && (
-        <button className="primary-action" onClick={action}>
-          <Plus size={17} /> {actionLabel}
-        </button>
-      )}
-    </section>
   )
 }
 
@@ -1923,7 +2164,3 @@ function CalculatorPanel({
 }
 
 export default App
-
-
-
-
