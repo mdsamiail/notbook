@@ -982,7 +982,7 @@ function App() {
             />
           )}
 
-          {activePage === 'বিক্রয় রিটার্ন' && (
+          {(activePage === 'বিক্রয় রিটার্ন') && (
             <DocumentPage
               key={activePage}
               kind="saleReturn"
